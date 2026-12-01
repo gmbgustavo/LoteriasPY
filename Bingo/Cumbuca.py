@@ -1,4 +1,7 @@
 import random
+import sys
+
+from .Cartela import Cartela, estimar_chances, formatar_chance
 
 class Cumbuca:
     def __init__(self):
@@ -39,33 +42,9 @@ class Cumbuca:
         """
         Exibe as cartelas com o número sorteado destacado.
         """
-        for i, cartela_obj in enumerate(cartelas):
-            cartela_atual = cartela_obj.cartela[i] if hasattr(cartela_obj, 'cartela') else cartela_obj
-            # a cartela já vem na ordem coluna a coluna; ordenar a lista inteira
-            # embaralharia as colunas B/I/N/G/O
-            cartela_ordenada = list(cartela_atual)
-            
-            print(f"\n         CARTELA {i + 1}".center(30))
-            print("   ╔═══╦═══╦═══╦═══╦═══╗")
-            print("   ║ B ║ I ║ N ║ G ║ O ║")
-            print("   ╠═══╬═══╬═══╬═══╬═══╣")
-            
-            for linha in range(5):
-                print("   ║", end='')
-                for coluna in range(5):
-                    indice = coluna * 5 + linha
-                    numero = cartela_ordenada[indice]
-                    
-                    if numero == numero_sorteado:
-                        print(f"\033[91m{numero:3d}\033[0m║", end='')  # Vermelho
-                    else:
-                        print(f"{numero:3d}║", end='')
-                print()
-                
-                if linha < 4:
-                    print("   ╠═══╬═══╬═══╬═══╬═══╣")
-            
-            print("   ╚═══╩═══╩═══╩═══╩═══╝")
+        cartelas = [cartela.cartela[i] if hasattr(cartela, 'cartela') else cartela
+                    for i, cartela in enumerate(cartelas)]
+        Cartela.exibir_cartelas(cartelas, [numero_sorteado], cor=91)
     
     def conferir_manual(self, cartelas):
         """
@@ -74,110 +53,109 @@ class Cumbuca:
         Args:
             cartelas: Lista de listas representando as cartelas
         """
-        numeros_inseridos = set()
-        numeros_por_cartela = [set() for _ in range(len(cartelas))]
-        
-        print("\n🔢 MODO DE CONFERÊNCIA MANUAL")
-        print("Digite os números sorteados um por vez (1-75)")
-        print("Digite 'fim' para encerrar e ver o resultado final")
-        print("=" * 50)
-        
+        cartelas = [cartela.cartela[i] if hasattr(cartela, 'cartela') else cartela
+                    for i, cartela in enumerate(cartelas)]
+        numeros_inseridos = []
+        numeros_por_cartela = [set() for _ in cartelas]
+        terminal = sys.stdout.isatty()
+        confirmar_bingo = False
+        mensagem = ''
+
+        if not terminal:
+            print("\n🔢 MODO DE CONFERÊNCIA MANUAL")
+            print("Digite os números sorteados um por vez (1-75)")
+            print("Digite 'fim' para encerrar e ver o resultado final")
+            print("=" * 50)
+
         while True:
-            try:
-                entrada = input("\nDigite um número (1-75) ou 'fim': ").strip().lower()
-                
-                if entrada == 'fim':
+            if terminal:
+                print("\033[H\033[2J🔢 MODO DE CONFERÊNCIA MANUAL")
+                print("📊 PROGRESSO ATUAL:")
+                Cartela.exibir_cartelas(cartelas, numeros_inseridos)
+            if mensagem:
+                print(f"\n{mensagem}")
+
+            if confirmar_bingo:
+                continuar = input("\nDeseja continuar sorteando números? (S/N): ").strip().upper()
+                if continuar == 'N':
                     break
-                
+                if continuar == 'S':
+                    confirmar_bingo = False
+                    mensagem = ''
+                else:
+                    mensagem = "❌ Digite 'S' para sim ou 'N' para não!"
+                continue
+
+            entrada = input("\nDigite um número (1-75) ou 'fim': ").strip().lower()
+            if entrada == 'fim':
+                break
+
+            try:
                 numero = int(entrada)
-                
-                if numero < 1 or numero > 75:
-                    print("❌ Número inválido! Digite um número entre 1 e 75.")
-                    continue
-                
-                if numero in numeros_inseridos:
-                    print(f"⚠️ Número {numero} já foi inserido!")
-                    continue
-                
-                numeros_inseridos.add(numero)
-                print(f"✅ Número {numero} adicionado")
-                
-                # Verifica em quais cartelas o número aparece
-                cartela_completa_encontrada = False
-                for i, cartela in enumerate(cartelas):
-                    cartela_atual = cartela.cartela[i] if hasattr(cartela, 'cartela') else cartela
-                    if numero in cartela_atual:
-                        numeros_por_cartela[i].add(numero)
-                        print(f"🎯 Número {numero} encontrado na Cartela {i + 1}")
-                        
-                        # Verifica se esta cartela foi completada
-                        if len(numeros_por_cartela[i]) == 25:
-                            cartela_completa_encontrada = True
-                
-                # Mostra o progresso atualizado após cada número
-                print("\n📊 PROGRESSO ATUAL:")
-                for i, numeros_cartela in enumerate(numeros_por_cartela):
-                    acertos = len(numeros_cartela)
-                    percentual = (acertos / 25) * 100
-                    print(f"Cartela {i + 1}: {acertos}/25 números ({percentual:.1f}%)")
-                    
-                    if acertos == 25:
-                        print(f"🎊🎉 BINGO! CARTELA {i + 1} COMPLETA! 🎉🎊")
-                    elif acertos >= 20:
-                        print(f"🔥 Quase lá! Cartela {i + 1} está quase completa!")
-                    elif acertos >= 15:
-                        print(f"👍 Bom progresso! Cartela {i + 1} com {acertos} acertos!")
-                    elif acertos >= 10:
-                        print(f"📈 Cartela {i + 1} com {acertos} acertos parciais")
-                    elif acertos > 0:
-                        print(f"📍 Cartela {i + 1} com {acertos} acerto(s)")
-                
-                # Se alguma cartela foi completada, pergunta se deseja continuar
-                if cartela_completa_encontrada:
-                    print("\n" + "=" * 50)
-                    print("🎊 UMA OU MAIS CARTELAS FORAM COMPLETAS! 🎊")
-                    print("=" * 50)
-                    
-                    while True:
-                        continuar = input("\nDeseja continuar sorteando números? (S/N): ").strip().upper()
-                        if continuar in ['S', 'N']:
-                            break
-                        print("❌ Digite 'S' para sim ou 'N' para não!")
-                    
-                    if continuar == 'N':
-                        break
-                
             except ValueError:
-                print("❌ Entrada inválida! Digite um número ou 'fim'.")
-        
-        # Exibe resultado final
+                mensagem = "❌ Entrada inválida! Digite um número ou 'fim'."
+                continue
+
+            if numero not in range(1, 76):
+                mensagem = "❌ Número inválido! Digite um número entre 1 e 75."
+                continue
+            if numero in numeros_inseridos:
+                mensagem = f"⚠️ Número {numero} já foi inserido!"
+                continue
+
+            numeros_inseridos.append(numero)
+            mensagem = f"✅ Número {numero} adicionado"
+            for cartela, acertos in zip(cartelas, numeros_por_cartela):
+                if numero in cartela:
+                    acertos.add(numero)
+                    if len(acertos) == len(cartela):
+                        confirmar_bingo = True
+
+            if confirmar_bingo:
+                mensagem += "\n🎊 UMA OU MAIS CARTELAS FORAM COMPLETAS! 🎊"
+            if not terminal:
+                print(f"\n{mensagem}")
+                print("\n📊 PROGRESSO ATUAL:")
+                self._exibir_pontuacao(cartelas, numeros_por_cartela, numeros_inseridos)
+                mensagem = ''
+
+        if terminal:
+            print("\033[H\033[2J", end='')
         print("\n" + "=" * 50)
         print("📊 RESULTADO FINAL DA CONFERÊNCIA")
         print("=" * 50)
-        
+
         if numeros_inseridos:
             numeros_ordenados = sorted(numeros_inseridos)
             print(f"🎲 Números conferidos: {' - '.join(map(str, numeros_ordenados))}")
             print(f"\n📈 PONTUAÇÃO DAS CARTELAS:")
-            
-            for i, numeros_cartela in enumerate(numeros_por_cartela):
-                acertos = len(numeros_cartela)
-                percentual = (acertos / 25) * 100
-                print(f"Cartela {i + 1}: {acertos}/25 números ({percentual:.1f}%)")
-                
-                if acertos == 25:
-                    print(f"🎊🎉 BINGO! CARTELA {i + 1} COMPLETA! 🎉🎊")
-                elif acertos >= 20:
-                    print(f"🔥 Quase lá! Cartela {i + 1} está quase completa!")
-                elif acertos >= 15:
-                    print(f"👍 Bom progresso! Cartela {i + 1} com {acertos} acertos!")
-                elif acertos >= 10:
-                    print(f"📈 Cartela {i + 1} com {acertos} acertos parciais")
-                elif acertos > 0:
-                    print(f"📍 Cartela {i + 1} com {acertos} acerto(s)")
-            
+            if terminal:
+                Cartela.exibir_cartelas(cartelas, numeros_inseridos)
+            else:
+                self._exibir_pontuacao(cartelas, numeros_por_cartela, numeros_inseridos)
             print(f"\n📋 Total de números conferidos: {len(numeros_inseridos)}")
         else:
             print("Nenhum número foi inserido.")
 
+    @staticmethod
+    def _exibir_pontuacao(cartelas, numeros_por_cartela, sorteados):
+        faixas = Cartela(gerar=False).faixas_colunas()
+        chances = estimar_chances(cartelas, sorteados, faixas)
+        pontuacoes = zip(cartelas, numeros_por_cartela, chances)
+        for i, (cartela, numeros_cartela, chance) in enumerate(pontuacoes, 1):
+            acertos = len(numeros_cartela)
+            total = len(cartela)
+            percentual = (acertos / total) * 100
+            print(f"Cartela {i}: {acertos}/{total} números ({percentual:.1f}%) | "
+                  f"Faltam: {total - acertos} | Chance: {formatar_chance(chance)}")
 
+            if acertos == total:
+                print(f"🎊🎉 BINGO! CARTELA {i} COMPLETA! 🎉🎊")
+            elif acertos >= 20:
+                print(f"🔥 Quase lá! Cartela {i} está quase completa!")
+            elif acertos >= 15:
+                print(f"👍 Bom progresso! Cartela {i} com {acertos} acertos!")
+            elif acertos >= 10:
+                print(f"📈 Cartela {i} com {acertos} acertos parciais")
+            elif acertos > 0:
+                print(f"📍 Cartela {i} com {acertos} acerto(s)")

@@ -4,7 +4,8 @@ import sys
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from Bingo import Cartela, Cumbuca, Geracartela
+from Bingo.Cartela import Cartela, Geracartela
+from Bingo.Cumbuca import Cumbuca
 
 TAM_CARTELA = 25
 
@@ -46,7 +47,6 @@ def main():
             print("❌ Opção inválida! Tente novamente.")
 
 def modo_automatico():
-    # Instancia a Cumbuca1
     cumbuca = Cumbuca()
     qtde = -1
     while qtde not in range(1, 100):
@@ -56,62 +56,74 @@ def modo_automatico():
             print("❌ Digite um número válido!")
 
     cartelas = Cartela(tam_cartela=TAM_CARTELA, quantidade=qtde, num_max=75)
-    
-    # Exibe as cartelas iniciais
-    print("\n🎲 CARTELAS INICIAIS 🎲")
-    cartelas.print_cartela()
-    
-    # Controle dos números sorteados para cada cartela e global
+    terminal = sys.stdout.isatty() and os.environ.get('TERM') != 'dumb'
     numeros_sorteados_por_cartela = [set() for _ in range(cartelas.quantidade)]
-    numeros_sorteados_global = set()
-    
-    print("\n🎮 MODO AUTOMÁTICO INICIADO! Pressione Enter para sortear um número (ou 'q' para sair)")
-    print("=" * 70)
-    
-    while True:
-        entrada = input("\n👆 Pressione Enter para sortear um número...").strip().lower()
-        if entrada == 'q':
-            break
-        
-        # Sorteia um número
-        numero_sorteado = cumbuca.sortear()
-        
-        if numero_sorteado is None:
-            print("\n🏁 Todos os números foram sorteados!")
-            break
-        
-        print(f"\n🎯 NÚMERO SORTEADO: {numero_sorteado}")
-        
-        # Adiciona ao controle global
-        numeros_sorteados_global.add(numero_sorteado)
-        
-        # Atualiza o controle de números sorteados por cartela
-        for i, cartela_atual in enumerate(cartelas.cartela):
-            if numero_sorteado in cartela_atual:
-                numeros_sorteados_por_cartela[i].add(numero_sorteado)
-        
-        # Verifica se alguma cartela está completa
-        for i, numeros_sorteados in enumerate(numeros_sorteados_por_cartela):
-            if len(numeros_sorteados) == TAM_CARTELA:
-                print(f"\n🎊🎉 BINGO! CARTELA {i + 1} COMPLETA! 🎉🎊")
-                print(f"Parabéns! Todos os números da Cartela {i + 1} foram sorteados!")
-                
-                # Exibe apenas a cartela vencedora
-                print(f"\n🏆 CARTELA VENCEDORA {i + 1}")
-                cartelas.print_cartela(indice=i)
-                return
-        
-        # Mostra estatísticas
-        print("\n📊 ESTATÍSTICAS:")
-        for i, numeros_sorteados in enumerate(numeros_sorteados_por_cartela):
-            print(f"Cartela {i + 1}: {len(numeros_sorteados)}/25 números")
-        
-        # Exibe números sorteados em sequência
+    numeros_sorteados_global = []
+    vencedora = None
+    esgotado = False
+
+    def exibir_progresso(tela_ativa=False):
+        margem = '' if tela_ativa else '\n'
+        if not numeros_sorteados_global:
+            print(f"{margem}🎲 CARTELAS INICIAIS 🎲")
+            cartelas.print_cartela()
+            if not tela_ativa and not terminal:
+                print("\n🎮 MODO AUTOMÁTICO INICIADO!")
+                print("=" * 70)
+            return
+
+        print(f"{margem}🎯 NÚMERO SORTEADO: {numeros_sorteados_global[-1]}")
+        if not tela_ativa:
+            print("\n📊 PROGRESSO ATUAL:")
+        cartelas.print_cartela(sorteados=numeros_sorteados_global)
         numeros_ordenados = sorted(numeros_sorteados_global)
         print(f"🎲 Histórico: {' - '.join(map(str, numeros_ordenados))}")
-        
         print(f"📋 Total de números sorteados: {len(numeros_sorteados_global)}")
         print(f"📋 Números restantes: {len(cumbuca.numeros)}")
+
+    # A tela alternativa impede que as atualizações ocupem o histórico do terminal.
+    if terminal:
+        print("\033[?1049h", end='', flush=True)
+    try:
+        while True:
+            if terminal:
+                print("\033[H\033[2J🎮 MODO AUTOMÁTICO")
+            exibir_progresso(tela_ativa=terminal)
+            margem = '' if terminal else '\n'
+            entrada = input(f"{margem}👆 Enter para sortear um número ou 'q' para sair: ").strip().lower()
+            if entrada == 'q':
+                break
+
+            numero_sorteado = cumbuca.sortear()
+            if numero_sorteado is None:
+                esgotado = True
+                break
+
+            numeros_sorteados_global.append(numero_sorteado)
+            for i, cartela_atual in enumerate(cartelas.cartela):
+                if numero_sorteado in cartela_atual:
+                    numeros_sorteados_por_cartela[i].add(numero_sorteado)
+                    if len(numeros_sorteados_por_cartela[i]) == TAM_CARTELA:
+                        vencedora = i
+                        break
+            if vencedora is not None:
+                break
+    finally:
+        if terminal:
+            print("\033[?1049l", end='', flush=True)
+
+    if vencedora is not None:
+        print(f"\n🎯 NÚMERO SORTEADO: {numeros_sorteados_global[-1]}")
+        print(f"\n🎊🎉 BINGO! CARTELA {vencedora + 1} COMPLETA! 🎉🎊")
+        print(f"Parabéns! Todos os números da Cartela {vencedora + 1} foram sorteados!")
+        print(f"\n🏆 CARTELA VENCEDORA {vencedora + 1}")
+        cartelas.print_cartela(indice=vencedora, sorteados=numeros_sorteados_global)
+        return
+
+    if terminal:
+        exibir_progresso()
+    if esgotado:
+        print("\n🏁 Todos os números foram sorteados!")
 
 def modo_manual():
     # Instancia a Cumbuca
@@ -125,12 +137,9 @@ def modo_manual():
             print("❌ Digite um número válido!")
 
     cartelas = Cartela(tam_cartela=TAM_CARTELA, quantidade=qtde, num_max=75)
-    
-    # Exibe as cartelas iniciais
-    print("\n🎲 CARTELAS INICIAIS 🎲")
-    cartelas.print_cartela()
-    
-    # Chama a conferência manual
+    if not sys.stdout.isatty():
+        print("\n🎲 CARTELAS INICIAIS 🎲")
+        cartelas.print_cartela()
     cumbuca.conferir_manual(cartelas.cartela)
 
 def modo_sorteio_apenas():
@@ -194,25 +203,7 @@ def modo_cartela_manual():
         
         # Exibe a cartela criada
         print(f"\n🎲 CARTELA {len(cartelas_criadas)} CRIADA 🎲")
-        
-        # Exibe a cartela no formato visual
-        print(f"         CARTELA {len(cartelas_criadas)}".center(30))
-        print("   ╔═══╦═══╦═══╦═══╦═══╗")
-        print("   ║ B ║ I ║ N ║ G ║ O ║")
-        print("   ╠═══╬═══╬═══╬═══╬═══╣")
-        
-        for linha in range(5):
-            print("   ║", end='')
-            for coluna in range(5):
-                indice = coluna * 5 + linha
-                numero = nova_cartela[indice]
-                print(f"{numero:3d}║", end='')
-            print()
-            
-            if linha < 4:
-                print("   ╠═══╬═══╬═══╬═══╬═══╣")
-        
-        print("   ╚═══╩═══╩═══╩═══╩═══╝")
+        cartela.exibir_grade(nova_cartela, len(cartelas_criadas))
         
         # Pergunta se deseja criar outra cartela
         while True:

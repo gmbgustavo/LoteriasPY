@@ -6,6 +6,8 @@
 # indice = coluna * 5 + linha, que é a ordem usada para desenhar a grade.
 
 import random
+from math import comb, prod
+from shutil import get_terminal_size
 
 try:
     import sys
@@ -32,6 +34,63 @@ except ImportError:
 
 LETRAS = ('B', 'I', 'N', 'G', 'O')
 DEZENAS_POR_COLUNA = 5
+TOTAL_ADVERSARIAS = 500
+
+
+def estimar_chances(cartelas, sorteados, faixas):
+    """Estima a chance de completar antes das adversárias ou empatar com elas."""
+    sorteados = list(dict.fromkeys(sorteados))
+    ordem_sorteio = {numero: posicao for posicao, numero in enumerate(sorteados)}
+    restantes = sum(fim - inicio + 1 for inicio, fim in faixas) - len(sorteados)
+
+    # Distribuição de quantas dezenas faltam em uma cartela aleatória.
+    faltas_adversaria = [1.0]
+    for inicio, fim in faixas:
+        tamanho = fim - inicio + 1
+        acertos = sum(inicio <= numero <= fim for numero in sorteados)
+        total_coluna = comb(tamanho, DEZENAS_POR_COLUNA)
+        distribuicao = [0.0] * (len(faltas_adversaria) + DEZENAS_POR_COLUNA)
+        for faltam in range(DEZENAS_POR_COLUNA + 1):
+            chance = (comb(tamanho - acertos, faltam)
+                      * comb(acertos, DEZENAS_POR_COLUNA - faltam) / total_coluna)
+            for faltas_outras_colunas, chance_anterior in enumerate(faltas_adversaria):
+                distribuicao[faltas_outras_colunas + faltam] += chance_anterior * chance
+        faltas_adversaria = distribuicao
+
+    # Aproximação: trata os tempos de conclusão como independentes, dado o
+    # histórico atual. Uma adversária só tira a vitória se completar antes.
+    nenhuma_completou = []
+    for futuros in range(restantes):
+        acumulada = sum(faltas_adversaria[faltam] * comb(futuros, faltam)
+                        / comb(restantes, faltam)
+                        for faltam in range(min(futuros, len(faltas_adversaria) - 1) + 1))
+        nenhuma_completou.append(max(0.0, 1 - acumulada) ** TOTAL_ADVERSARIAS)
+
+    chances = []
+    for cartela in cartelas:
+        faltam = len(set(cartela) - ordem_sorteio.keys())
+        if faltam:
+            # O último dos números que faltam precisa cair no sorteio `futuros`.
+            total_posicoes = comb(restantes, faltam)
+            chance = sum(comb(futuros - 1, faltam - 1) / total_posicoes
+                         * nenhuma_completou[futuros - 1]
+                         for futuros in range(faltam, restantes + 1))
+        else:
+            # Usa o histórico imediatamente anterior à conclusão da cartela.
+            ate_conclusao = sorteados[:max(ordem_sorteio[numero] for numero in cartela)]
+            acumulada = prod(comb(sum(inicio <= numero <= fim for numero in ate_conclusao),
+                                   DEZENAS_POR_COLUNA)
+                             / comb(fim - inicio + 1, DEZENAS_POR_COLUNA)
+                             for inicio, fim in faixas)
+            chance = (1 - acumulada) ** TOTAL_ADVERSARIAS
+        chances.append(chance)
+    return chances
+
+
+def formatar_chance(chance):
+    if 0 < chance < 0.0001:
+        return '<0,01%'
+    return f'{chance:.2%}'.replace('.', ',')
 
 
 class Cartela:
@@ -153,30 +212,75 @@ class Cartela:
     # ------------------------------------------------------------------
     # Impressão no terminal
     # ------------------------------------------------------------------
-    def print_cartela(self, indice=None):
+    def print_cartela(self, indice=None, sorteados=()):
         """Imprime as cartelas no terminal (ou só uma, quando `indice` é informado)."""
-        indices = range(len(self.cartela)) if indice is None else [indice]
+        cartelas = self.cartela if indice is None else [self.cartela[indice]]
+        primeiro_id = 1 if indice is None else indice + 1
+        self.exibir_cartelas(cartelas, sorteados, primeiro_id, faixas=self.faixas_colunas())
 
-        for i in indices:
-            if i > 0 and indice is None:
-                print("\n")
+    @classmethod
+    def exibir_cartelas(cls, cartelas, sorteados=(), primeiro_id=1, *, faixas=None, cor=94):
+        """Exibe as cartelas em fileiras, de acordo com a largura do terminal."""
+        if not cartelas:
+            return
+        if faixas is None:
+            faixas = cls(gerar=False).faixas_colunas()
+        sorteados = tuple(sorteados)
+        chances = estimar_chances(cartelas, sorteados, faixas)
+        acertos = set(sorteados)
+        largura_grade = len(LETRAS) * 4 + 1
+        separador = '  '
+        largura_terminal = get_terminal_size().columns
+        por_fileira = max(1, (largura_terminal + len(separador))
+                          // (largura_grade + len(separador)))
 
-            print(f"         CARTELA {i + 1}".center(30))
-            print("   ╔═══╦═══╦═══╦═══╦═══╗")
-            print(f"   ║ {LETRAS[0]} ║ {LETRAS[1]} ║ {LETRAS[2]} ║ {LETRAS[3]} ║ {LETRAS[4]} ║")
-            print("   ╠═══╬═══╬═══╬═══╬═══╣")
-
-            for linha in range(5):
-                print("   ║", end='')
-                for coluna in range(5):
-                    numero = self.cartela[i][coluna * 5 + linha]
-                    print(f"{numero:3d}║", end='')
+        for inicio in range(0, len(cartelas), por_fileira):
+            if inicio:
                 print()
+            fim = min(inicio + por_fileira, len(cartelas))
+            blocos = []
+            for i in range(inicio, fim):
+                cartela = cartelas[i]
+                bloco = cls._linhas_grade(cartela, i + primeiro_id, acertos, cor)
+                total = len(cartela)
+                marcados = len(acertos.intersection(cartela))
+                bingo = ' BINGO!' if marcados == total else ''
+                bloco.extend([
+                    f'Acertos: {marcados}/{total} {marcados / total:.0%}'.ljust(largura_grade),
+                    f'Faltam: {total - marcados}{bingo}'.ljust(largura_grade),
+                    f'Chance ({TOTAL_ADVERSARIAS}): {formatar_chance(chances[i])}'.ljust(largura_grade),
+                ])
+                blocos.append(bloco)
+            for linhas in zip(*blocos):
+                print(separador.join(linhas).rstrip())
 
-                if linha < 4:
-                    print("   ╠═══╬═══╬═══╬═══╬═══╣")
+    @classmethod
+    def exibir_grade(cls, cartela, identificador, acertos=()):
+        """Imprime uma cartela e destaca em azul as dezenas acertadas."""
+        cls.exibir_cartelas([cartela], acertos, identificador)
 
-            print("   ╚═══╩═══╩═══╩═══╩═══╝")
+    @staticmethod
+    def _linhas_grade(cartela, identificador, acertos, cor):
+        borda = '╔═══╦═══╦═══╦═══╦═══╗'
+        divisoria = '╠═══╬═══╬═══╬═══╬═══╣'
+        linhas = [f'CARTELA {identificador}'.center(len(borda)),
+                  borda, f"║ {' ║ '.join(LETRAS)} ║", divisoria]
+
+        for linha in range(DEZENAS_POR_COLUNA):
+            celulas = []
+            for coluna in range(len(LETRAS)):
+                numero = cartela[coluna * DEZENAS_POR_COLUNA + linha]
+                celula = f"{numero:3d}"
+                if numero in acertos:
+                    celula = f"\033[{cor}m{celula}\033[0m"
+                celulas.append(celula)
+            linhas.append(f"║{'║'.join(celulas)}║")
+
+            if linha < DEZENAS_POR_COLUNA - 1:
+                linhas.append(divisoria)
+
+        linhas.append('╚═══╩═══╩═══╩═══╩═══╝')
+        return linhas
 
     def salvar_pdf(self, nome_arquivo="cartelas_bingo.pdf"):
         """Salva todas as cartelas em um PDF usando a classe Geracartela."""
